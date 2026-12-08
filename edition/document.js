@@ -39,7 +39,12 @@ export function normalizeDraft(input) {
     for (const lang of Object.keys(languages)) {
       copy[lang] = textField(block.copy?.[lang], 1200, 'copy for ' + lang)
     }
-    return { id, role: block.role, copy }
+    let language = null
+    if (block.language !== undefined && block.language !== null) {
+      if (!Object.hasOwn(languages, block.language)) throw new Error('Unsupported block language')
+      language = block.language
+    }
+    return { id, role: block.role, language, copy }
   })
   return {
     id: identifier(input.id),
@@ -58,14 +63,21 @@ export function draftKey(draft) {
   return JSON.stringify(normalizeDraft(draft))
 }
 
+export function blockLanguage(block, draft) {
+  return block.language ?? draft.language
+}
+
 export function activeBlocks(draft) {
-  return draft.blocks.map(block => ({
-    id: block.id,
-    role: block.role,
-    text: block.copy[draft.language],
-    language: draft.language,
-    branded: roleSpec(block.role).ink === 'display',
-  }))
+  return draft.blocks.map(block => {
+    const language = blockLanguage(block, draft)
+    return {
+      id: block.id,
+      role: block.role,
+      text: block.copy[language],
+      language,
+      branded: roleSpec(block.role).ink === 'display',
+    }
+  })
 }
 
 export class ComposingDesk {
@@ -101,6 +113,15 @@ export class ComposingDesk {
     if (!block) throw new Error('Unknown block ' + id)
     block.copy[language] = text
     block.role = role
+    return this.replace(next)
+  }
+
+  setBlockLanguage(id, language) {
+    if (language !== null && !Object.hasOwn(languages, language)) throw new Error('Unknown copy language')
+    const next = this.current
+    const block = next.blocks.find(item => item.id === id)
+    if (!block) throw new Error('Unknown block ' + id)
+    block.language = language
     return this.replace(next)
   }
 

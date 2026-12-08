@@ -1,6 +1,12 @@
 import { DisplayPress } from '../release/display.js'
 import { bytes, command, element, facts, readingTime, table } from './elements.js'
 
+function languageLabel(draft) {
+  const pinned = draft.blocks.filter(block => block.language)
+  if (!pinned.length) return draft.language
+  return draft.language + ' + ' + pinned.map(block => block.language + ' ' + block.id).join(', ')
+}
+
 export class ShelfPanel {
   constructor(root, rack, volumes, handleError) {
     this.root = root
@@ -59,7 +65,7 @@ export class ShelfPanel {
       )
       return [
         record.draft.name,
-        record.draft.language,
+        languageLabel(record.draft),
         record.draft.screen,
         readingTime(record.printedAt),
         state.active === record.run ? 'current' : 'shelved',

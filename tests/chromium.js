@@ -186,16 +186,74 @@ try {
   assert.match(moving.printError, /^Print held/)
   assert.equal(moving.current, en.proof.run)
 
-  const missing = await session.evaluate(`(async () => {
+  const mixed = await session.evaluate(`(async () => {
     const w = await fw;
-    w.desk.editBlock('long','en','III Ж','mast');
+    const editions = await (await fetch('/api/editions')).json();
+    w.desk.replace(editions[0]);
+    w.desk.configure({language:'el'});
+    const editor = document.querySelector('#editor');
+    const blockSelect = [...editor.querySelectorAll('.copy-controls .field')]
+      .find(item => item.textContent.startsWith('Text block'))?.querySelector('select');
+    blockSelect.value = 'museum';
+    blockSelect.dispatchEvent(new Event('change', {bubbles:true}));
+    const language = [...editor.querySelectorAll('.copy-controls .field')]
+      .find(item => item.textContent.startsWith('Block language'))?.querySelector('select');
+    language.value = 'en';
+    language.dispatchEvent(new Event('change', {bubbles:true}));
+    const preview = ['museum','object'].map(id => {
+      const node = document.querySelector('#paper [data-block="' + id + '"]');
+      return { id, text: node.textContent, lang: node.lang };
+    });
     const proof = await w.takeReading();
     const verdict = w.verdict();
+    const record = verdict.allowed ? await w.publish() : null;
+    document.querySelector('[data-open="rack"]').click();
+    let mounted = null;
+    if (record) {
+      await w.shelf.open(record.run);
+      const paper = document.querySelector('#shelf .paper');
+      mounted = [...paper.querySelectorAll('[data-block]')].map(node => ({
+        id: node.dataset.block, text: node.textContent, lang: node.lang,
+      }));
+    }
+    return { proof, verdict, record, mounted, preview, blockLanguage: w.desk.current.blocks[0].language };
+  })()`)
+  assert.ok(mixed.verdict.allowed, JSON.stringify(mixed.verdict))
+  assert.equal(mixed.blockLanguage, 'en')
+  assert.deepEqual(mixed.preview, [
+    { id: 'museum', text: 'NIGHT ARCHIVE', lang: 'en' },
+    { id: 'object', text: 'ΜΕΛΕΤΕΣ', lang: 'el' },
+  ])
+  assert.deepEqual(mixed.proof.samples.map(row => row.volume).sort(), ['figures', 'greek', 'latin'])
+  assert.ok(mixed.proof.ink.every(row => row.available && row.match))
+  assert.equal(new Set(mixed.proof.ink.filter(row => row.block === 'museum').map(row => row.volume)).size, 1)
+  assert.equal(mixed.proof.ink.find(row => row.block === 'museum').volume, 'latin')
+  assert.equal(new Set(mixed.proof.ink.filter(row => row.block === 'object').map(row => row.volume)).size, 1)
+  assert.equal(mixed.proof.ink.find(row => row.block === 'object').volume, 'greek')
+  assert.deepEqual(mixed.mounted, [
+    { id: 'museum', text: 'NIGHT ARCHIVE', lang: 'en' },
+    { id: 'object', text: 'ΜΕΛΕΤΕΣ', lang: 'el' },
+    { id: 'number', text: 'ΑΙΘΟΥΣΑ 204', lang: 'el' },
+    { id: 'label', text: 'Σχέδια εργασίας και σημειώσεις από τη βόρεια αίθουσα.', lang: 'el' },
+    { id: 'credit', text: 'Εκδόσεις / Συλλογή 04', lang: 'el' },
+    { id: 'afterword', text: 'ΕΥΡΕΤΗΡΙΟ', lang: 'el' },
+  ])
+
+  const missing = await session.evaluate(`(async () => {
+    const w = await fw;
+    w.desk.editBlock('museum','en','NIGHT Ж','mast');
+    const proof = await w.takeReading();
+    const verdict = w.verdict();
+    let printError;
+    try { await w.publish() } catch (error) { printError = error.message }
     document.querySelector('[data-open="atlas"]').click();
-    return { proof, verdict };
+    return { proof, verdict, printError, current: w.rack.current()?.run };
   })()`)
   assert.ok(missing.verdict.reasons.some(reason => reason.code === 'unmapped' && reason.target.includes('Ж')))
   assert.ok(missing.proof.ink.some(row => row.character === 'Ж' && !row.available))
+  assert.match(missing.printError, /^Print held/)
+  assert.equal(missing.current, mixed.record.run)
+  assert.ok(missing.proof.ink.filter(row => row.character !== 'Ж').every(row => row.available))
   await sleep(150)
   assert.equal(await session.evaluate("document.querySelector('#atlas canvas').getAttribute('aria-label')"), 'Outline for U+0041')
   assert.equal(session.errors.length, 0, session.errors.join('\n'))
@@ -211,10 +269,10 @@ try {
     origin: url,
     built: dist,
     observedHTTP: session.network,
-    cases: { english_print: en, greek_switch: el, shift_hold: moving, missing_hold: missing },
+    cases: { english_print: en, greek_switch: el, shift_hold: moving, mixed_language: mixed, missing_hold: missing },
   }, null, 2))
-  console.log(version.Browser + ' · 4 measured cases')
-  for (const [label, reading] of Object.entries({ english: en, greek: el, movement: moving, missing })) {
+  console.log(version.Browser + ' · 5 measured cases')
+  for (const [label, reading] of Object.entries({ english: en, greek: el, movement: moving, mixed, missing })) {
     const proof = reading.proof
     console.log(label, 'volumes=' + proof.samples.map(item => item.volume).join(','),
       'glyphs=' + proof.ink.filter(row => row.available).length + '/' + proof.ink.length,

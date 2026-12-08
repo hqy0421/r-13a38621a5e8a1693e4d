@@ -72,6 +72,47 @@ test('draft normalization versions only effective changes and stores language co
   assert.throws(() => desk.configure({ delay: 1.5 }), /whole milliseconds/)
 })
 
+test('an independent block language survives edition language changes', () => {
+  const desk = new ComposingDesk(sample)
+  desk.setBlockLanguage('museum', 'en')
+  assert.equal(desk.current.blocks[0].language, 'en')
+  desk.configure({ language: 'el' })
+  const blocks = activeBlocks(desk.current)
+  assert.deepEqual(blocks.map(item => [item.id, item.language]),
+    [['museum', 'en'], ['object', 'el'], ['number', 'el'], ['label', 'el'], ['credit', 'el'], ['afterword', 'el']])
+  assert.equal(blocks[0].text, 'NIGHT ARCHIVE')
+  assert.equal(blocks[1].text, 'ΜΕΛΕΤΕΣ')
+  desk.setBlockLanguage('museum', null)
+  assert.equal(activeBlocks(desk.current)[0].language, 'el')
+  assert.equal(activeBlocks(desk.current)[0].text, 'ΝΥΧΤΑ')
+  assert.throws(() => desk.setBlockLanguage('museum', 'fr'), /Unknown copy language/)
+  assert.throws(() => desk.replace({ ...desk.current, blocks: [{ ...desk.current.blocks[0], language: 'fr' }, ...desk.current.blocks.slice(1)] }),
+    /Unsupported block language/)
+  desk.setBlockLanguage('museum', 'en')
+  desk.setBlockLanguage('object', 'el')
+  desk.configure({ language: 'en' })
+  const keys = new Map(activeBlocks(desk.current).map(item => [item.id, item.language]))
+  assert.equal(keys.get('museum'), 'en')
+  assert.equal(keys.get('object'), 'el')
+  desk.configure({ language: 'el' })
+  assert.equal(activeBlocks(desk.current).find(item => item.id === 'museum').language, 'en')
+})
+
+test('a pinned block claims its own copy, not the qualified translation', () => {
+  const desk = new ComposingDesk(sample)
+  desk.setBlockLanguage('museum', 'en')
+  desk.configure({ language: 'el' })
+  desk.editBlock('museum', 'en', 'NIGHT Ж', 'mast')
+  const active = activeBlocks(desk.current)
+  assert.equal(active.find(item => item.id === 'museum').text, 'NIGHT Ж')
+  assert.equal(desk.current.blocks[0].copy.el, 'ΝΥΧΤΑ')
+  const frame = { blocks: [{ id: 'museum', visible: true }] }
+  const plan = chooseVolumes(active, frame, volumes)
+  assert.ok(plan.claims.filter(claim => claim.block === 'museum').every(claim => claim.volume === 'latin' || claim.volume === null))
+  assert.deepEqual(plan.missing.map(claim => claim.character), ['Ж'])
+  assert.equal(plan.requests.find(request => request.id === 'greek'), undefined)
+})
+
 test('allocation ties visible branded claims to catalogued volumes', () => {
   const blocks = [
     { id: 'hero', branded: true, text: 'AAA Ω 4 Ж' },

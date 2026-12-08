@@ -59,12 +59,23 @@ export class EditionEditor {
     const blocks = activeBlocks(draft)
     const selected = blocks.find(block => block.id === this.selected) ?? blocks[0]
     this.selected = selected.id
+    const sources = new Map(draft.blocks.map(block => [block.id, block]))
+    const source = sources.get(selected.id)
     const blockChoice = selectField('Text block', blocks.map((block, i) => ({
       value: block.id,
-      label: (i + 1) + '. ' + block.id,
+      label: (i + 1) + '. ' + block.id + (sources.get(block.id).language ? ' · ' + block.language : ''),
     })), selected.id, value => {
       this.selected = value
       this.renderCopy()
+    })
+    const languageChoice = selectField('Block language', [
+      { value: '', label: 'Follow edition · ' + draft.language },
+      ...this.options.language.map(option => ({
+        value: option.value,
+        label: option.label + (option.value === draft.language ? ' · pin this block' : ' · independent'),
+      })),
+    ], source.language ?? '', value => {
+      this.desk.setBlockLanguage(selected.id, value || null)
     })
     const area = element('textarea')
     area.value = selected.text
@@ -73,7 +84,7 @@ export class EditionEditor {
     let role = selected.role
     const roleChoice = selectField('Type role', this.options.role, role, value => { role = value })
     const save = command('Apply copy', () => {
-      this.desk.editBlock(selected.id, draft.language, area.value, role)
+      this.desk.editBlock(selected.id, selected.language, area.value, role)
     })
     const move = direction => {
       this.desk.moveBlock(selected.id, direction)
@@ -85,10 +96,12 @@ export class EditionEditor {
     later.disabled = selected === blocks.at(-1)
     const actions = element('div', '', 'actions')
     actions.append(save, earlier, later)
+    const copyLabel = 'Copy · ' + selected.language + (source.language ? ' · independent' : '')
     this.edit.replaceChildren(
       blockChoice,
       roleChoice,
-      field('Copy · ' + draft.language, area),
+      languageChoice,
+      field(copyLabel, area),
       actions,
       copyReview(area, this.volumes, () => roleSpec(role).ink === 'display'),
     )
